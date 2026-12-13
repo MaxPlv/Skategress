@@ -152,7 +152,9 @@ export function Settings() {
       <button className="btn ghost danger small" onClick={() => setConfirmReset(true)}>
         {t('setReset')}
       </button>
-      <p className="muted small version">Skategress v{__APP_VERSION__}</p>
+      <p className="muted small version">
+        Skategress v{__APP_VERSION__} · {__APP_BUILD__}
+      </p>
 
       <Sheet open={confirmReset} onClose={() => setConfirmReset(false)} title={t('setReset')}>
         <p>{t('setResetConfirm')}</p>

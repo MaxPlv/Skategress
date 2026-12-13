@@ -12,7 +12,22 @@ import { Settings } from './screens/Settings';
 import { Today } from './screens/Today';
 import { TrickDetail, Tricks } from './screens/Tricks';
 
-registerSW({ immediate: true });
+// The browser only looks for a new version when the app is opened from scratch. A home-screen app
+// mostly comes back from the background instead, so also look on every return and once an hour;
+// a new version then installs and the page reloads into it.
+registerSW({
+  immediate: true,
+  onRegisteredSW(_url, registration) {
+    if (!registration) return;
+    const check = () => {
+      if (navigator.onLine) registration.update().catch(() => {});
+    };
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') check();
+    });
+    setInterval(check, 60 * 60 * 1000);
+  },
+});
 
 const TABS = [
   { id: 'today', icon: '◎', label: () => t('navToday') },
