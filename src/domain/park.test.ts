@@ -3,7 +3,7 @@ import { obstacleSize, sizeMod, sizeText } from '../data/obstacles';
 import { TRICKS } from '../data/tricks';
 import { applySession, progressFromArchaeology, type Progress } from './mastery';
 import { frontier, generatePlan, stepUps } from './planner';
-import { routeFor } from './route';
+import { flatSpot, routeFor } from './route';
 import { obstacleOnRight, rampTurnsLeft, sideFacts } from './sides';
 import { quest } from './stats';
 import { makeKey, parseKey } from './variants';
@@ -114,5 +114,33 @@ describe('frontside / backside', () => {
     // Flatground tricks get a clear patch of ground.
     const flat = routeFor({ trickId: 'ollie', side: null, stance: 'regular', obstacle: 'flat' }, undefined, park, 'regular');
     expect(flat.obstacleId).toBeUndefined();
+  });
+
+  it('skates a ledge on the edge of the plaza from the inside, whatever the side', () => {
+    const edge: Obstacle = { id: 'e', type: 'ledge', name: 'Edge', x: 2, y: 5, w: 8, h: 1, rotation: 90, size: 35 };
+    const others = ['a', 'b', 'c'].map((id, i): Obstacle => ({ id, type: 'manualpad', name: id, x: 10 + i * 6, y: 6 + i * 3, w: 3, h: 2, rotation: 0, size: 25 }));
+    const park: Park = { id: 'p', name: 'p', width: 40, height: 20, createdAt: NOW, obstacles: [edge, ...others] };
+    for (const trickId of ['50-50', 'noseslide', 'boardslide'])
+      for (const side of ['fs', 'bs'] as const)
+        for (const stance of ['regular', 'fakie'] as const) {
+          const r = routeFor({ trickId, side, stance, obstacle: 'ledge' }, edge, park, 'regular');
+          expect(r.runup[1][0], `${stance} ${side} ${trickId}`).toBeGreaterThan(2.5);
+        }
+  });
+
+  it('uses the flat spot a park names', () => {
+    const park: Park = { id: 'p', name: 'p', width: 30, height: 20, createdAt: NOW, obstacles: [], flat: { x: 7, y: 4 } };
+    expect(flatSpot(park).c).toEqual([7, 4]);
+  });
+
+  it('keeps flatground on the plaza when the park is drawn over a wide photo', () => {
+    // A 20 x 10 m plaza in the middle of a 60 x 40 m aerial photo.
+    const o = (id: string, x: number, y: number): Obstacle => ({ id, type: 'ledge', name: id, x, y, w: 4, h: 1, rotation: 0, size: 35 });
+    const park: Park = { id: 'p', name: 'p', width: 60, height: 40, createdAt: NOW, obstacles: [o('a', 20, 15), o('b', 36, 15), o('c', 20, 24), o('d', 36, 24)] };
+    const [x, y] = flatSpot(park).c;
+    expect(x).toBeGreaterThanOrEqual(20);
+    expect(x).toBeLessThanOrEqual(40);
+    expect(y).toBeGreaterThanOrEqual(15);
+    expect(y).toBeLessThanOrEqual(25);
   });
 });

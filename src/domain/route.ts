@@ -87,23 +87,53 @@ function longAxis(o: Obstacle): Pt {
   return b.w >= b.h ? [1, 0] : [0, 1];
 }
 
-/** A clear patch of flatground: the point farthest from obstacles and walls. */
+/**
+ * Where people actually skate: the area the obstacles span. A park drawn over a wide aerial photo
+ * also holds the lawn and trees around the plaza, and routes should stay off them.
+ */
+function skateArea(park: Park): { x0: number; y0: number; x1: number; y1: number } {
+  const boxes = park.obstacles.map(box);
+  if (boxes.length < 3) return { x0: 1, y0: 1, x1: park.width - 1, y1: park.height - 1 };
+  return {
+    x0: Math.max(1, Math.min(...boxes.map((b) => b.x))),
+    y0: Math.max(1, Math.min(...boxes.map((b) => b.y))),
+    x1: Math.min(park.width - 1, Math.max(...boxes.map((b) => b.x + b.w))),
+    y1: Math.min(park.height - 1, Math.max(...boxes.map((b) => b.y + b.h))),
+  };
+}
+
+function inArea(a: ReturnType<typeof skateArea>, p: Pt): boolean {
+  return p[0] >= a.x0 && p[0] <= a.x1 && p[1] >= a.y0 && p[1] <= a.y1;
+}
+
+/**
+ * A clear patch of flatground: the park's own flat spot if it has one, else a spot with a few
+ * metres of room around it, close to the middle of the skate area.
+ */
 export function flatSpot(park: Park): { c: Pt; d: Pt; len: number } {
+  const boxes = park.obstacles.map(box);
+  const { x0, y0, x1, y1 } = skateArea(park);
+  const mid: Pt = [(x0 + x1) / 2, (y0 + y1) / 2];
   let best: Pt = [park.width / 2, park.height / 2];
-  let bestScore = -1;
-  for (let y = 1; y < park.height; y += 1) {
-    for (let x = 1; x < park.width; x += 1) {
+  let bestScore = -Infinity;
+  if (park.flat) {
+    best = [park.flat.x, park.flat.y];
+    bestScore = Infinity;
+  }
+  for (let y = Math.ceil(y0); y <= y1 && bestScore < Infinity; y += 1) {
+    for (let x = Math.ceil(x0); x <= x1; x += 1) {
       const p: Pt = [x, y];
       if (park.obstacles.some((o) => inside(p, o, 0.5))) continue;
       let dist = Math.min(x, y, park.width - x, park.height - y);
-      for (const o of park.obstacles) {
-        const b = box(o);
+      for (const b of boxes) {
         const dx = Math.max(b.x - x, 0, x - (b.x + b.w));
         const dy = Math.max(b.y - y, 0, y - (b.y + b.h));
         dist = Math.min(dist, Math.hypot(dx, dy));
       }
-      if (dist > bestScore) {
-        bestScore = dist;
+      // Four metres of room is plenty; past that, being central matters more.
+      const score = Math.min(dist, 4) - 0.02 * Math.hypot(x - mid[0], y - mid[1]);
+      if (score > bestScore) {
+        bestScore = score;
         best = p;
       }
     }
@@ -197,10 +227,19 @@ export function routeFor(spec: VariantSpec, obstacle: Obstacle | undefined, park
   // Grinds and slides: ride parallel on the right side, then onto the obstacle.
   if (facts?.approach) {
     const c = box(o).c;
-    const L = half(o, d);
     const T = half(o, rightOf(d));
     const onRight = obstacleOnRight(facts, footing, spec.stance);
-    const lateral = mul(rightOf(d), onRight ? -1 : 1);
+    const laneOf = (way: Pt) => mul(rightOf(way), onRight ? -1 : 1);
+    // A ledge on the edge of the plaza can only be skated from the inside: if the side this trick
+    // needs falls outside, ride the other way, which puts the same side on the inside.
+    if (type !== 'rail') {
+      const area = skateArea(park);
+      const lane = (way: Pt) => add(c, mul(laneOf(way), T + 0.8));
+      const back = mul(d, -1);
+      if (!inArea(area, lane(d)) && inArea(area, lane(back))) d = back;
+    }
+    const L = half(o, d);
+    const lateral = laneOf(d);
     const off = mul(lateral, T + 0.8);
     const E = sub(c, mul(d, L));
     const X = add(c, mul(d, L));

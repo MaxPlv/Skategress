@@ -110,6 +110,8 @@ export interface Park {
   width: number;
   height: number;
   obstacles: Obstacle[];
+  /** Where to do flatground tricks, in park units; picked automatically when missing. */
+  flat?: { x: number; y: number };
   /** Optional background image (data URL), e.g. a satellite screenshot. */
   background?: string;
   backgroundOpacity?: number;
