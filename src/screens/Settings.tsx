@@ -4,6 +4,7 @@ import { DAY } from '../domain/mastery';
 import { downloadFile, readFileText, weeklySessionIcs } from '../lib';
 import { exportData, isBackup, useStore } from '../store';
 import { formatDate, Segmented, Sheet } from '../ui';
+import { ExperienceFields, experienceOf } from './Onboarding';
 
 export function backup() {
   const s = useStore.getState();
@@ -75,16 +76,21 @@ export function Settings() {
           ]}
           onChange={(footing) => setProfile({ footing })}
         />
-        <label className="field">
-          <span className="field-label">{t('setPastYear')}</span>
-          <input
-            type="number"
-            inputMode="numeric"
-            value={profile.pastYear ?? ''}
-            placeholder="—"
-            onChange={(e) => setProfile({ pastYear: e.target.value ? Number(e.target.value) : undefined })}
-          />
-        </label>
+        <span className="field-label">{t('setExperience')}</span>
+        <ExperienceFields
+          experience={experienceOf(profile)}
+          pastYear={profile.pastYear ?? 2007}
+          returnYear={profile.returnYear ?? 2020}
+          onChange={(p) => {
+            const experience = p.experience ?? experienceOf(profile);
+            const returned = experience === 'returned';
+            setProfile({
+              experience,
+              pastYear: returned ? p.pastYear ?? profile.pastYear ?? 2007 : undefined,
+              returnYear: returned ? p.returnYear ?? profile.returnYear ?? 2020 : undefined,
+            });
+          }}
+        />
       </section>
 
       <section className="card">

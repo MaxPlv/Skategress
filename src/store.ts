@@ -31,6 +31,8 @@ export interface Data {
   /** How many variants the rider could do back then (for the "overtake" quest). */
   pastSkillCount?: number;
   lastBackupAt?: number;
+  /** trick id -> archived at: tricks the rider doesn't want to learn. Never suggested. */
+  archived?: Record<string, number>;
 }
 
 export interface FinishResult {
@@ -53,6 +55,10 @@ interface Actions {
   finishSession: (debrief: Debrief) => FinishResult | undefined;
   discardSession: () => void;
   setProject: (key: string | undefined) => void;
+  archiveTrick: (trickId: string) => void;
+  unarchiveTrick: (trickId: string) => void;
+  /** Add a park from a file, or replace the one with the same id. */
+  importPark: (park: Park) => void;
   setLevel: (key: string, level: Level) => void;
   markBackup: () => void;
   importData: (data: Data) => void;
@@ -195,6 +201,23 @@ export const useStore = create<State>()(
 
       discardSession: () => setState({ activeSession: undefined }),
       setProject: (key) => setState({ projectKey: key }),
+      archiveTrick: (trickId) =>
+        setState((s) => ({
+          archived: { ...(s.archived ?? {}), [trickId]: Date.now() },
+          // An archived project makes no sense: let the planner pick a new one.
+          projectKey: s.projectKey?.split('|')[0] === trickId ? undefined : s.projectKey,
+        })),
+      unarchiveTrick: (trickId) =>
+        setState((s) => {
+          const archived = { ...(s.archived ?? {}) };
+          delete archived[trickId];
+          return { archived };
+        }),
+      importPark: (park) =>
+        setState((s) => ({
+          parks: s.parks.some((p) => p.id === park.id) ? s.parks.map((p) => (p.id === park.id ? park : p)) : [...s.parks, park],
+          activeParkId: park.id,
+        })),
       setLevel: (key, level) => setState((s) => ({ progress: { ...s.progress, [key]: withManualLevel(s.progress[key], key, level, Date.now()) } })),
       markBackup: () => setState({ lastBackupAt: Date.now() }),
       importData: (data) => setState({ ...initialData(data.profile.lang), ...data }),
@@ -218,8 +241,8 @@ export const useStore = create<State>()(
 
 /** Everything that goes into a backup file. */
 export function exportData(s: State): Data {
-  const { version, profile, progress, parks, activeParkId, sessions, activeSession, projectKey, obstacleLog, achievements, pastSkillCount, lastBackupAt } = s;
-  return { version, profile, progress, parks, activeParkId, sessions, activeSession, projectKey, obstacleLog, achievements, pastSkillCount, lastBackupAt };
+  const { version, profile, progress, parks, activeParkId, sessions, activeSession, projectKey, obstacleLog, achievements, pastSkillCount, lastBackupAt, archived } = s;
+  return { version, profile, progress, parks, activeParkId, sessions, activeSession, projectKey, obstacleLog, achievements, pastSkillCount, lastBackupAt, archived };
 }
 
 export function isBackup(x: unknown): x is Data {
@@ -227,3 +250,19 @@ export function isBackup(x: unknown): x is Data {
 }
 
 export const useActivePark = () => useStore((s) => s.parks.find((p) => p.id === s.activeParkId) ?? s.parks[0]);
+
+const NO_ARCHIVE: Record<string, number> = {};
+/** Archived trick ids as a stable map (use with useMemo to get a Set). */
+export const useArchived = () => useStore((s) => s.archived ?? NO_ARCHIVE);
+
+/** A park file: one park, shareable between phones (and the format Claude-made parks come in). */
+export interface ParkFile {
+  type: 'skategress-park';
+  version: 1;
+  park: Park;
+}
+
+export function isParkFile(x: unknown): x is ParkFile {
+  const f = x as ParkFile;
+  return !!f && f.type === 'skategress-park' && !!f.park && typeof f.park.name === 'string' && Array.isArray(f.park.obstacles) && typeof f.park.width === 'number' && typeof f.park.height === 'number';
+}

@@ -2,11 +2,45 @@ import { useEffect, useMemo, useState } from 'react';
 import { TRICK_BY_ID } from '../data/tricks';
 import { blockLabel, L, t } from '../i18n';
 import { parseKey, tutorialUrl } from '../domain/variants';
-import type { PlanBlock, PlanItem } from '../domain/types';
+import { obstacleOnRight, rampTurnsLeft, sideFacts } from '../domain/sides';
+import type { Footing, Park, PlanBlock, PlanItem } from '../domain/types';
 import { obstacleColor, reasonText, variantLabel, variantTitle, whereLabel } from '../describe';
 import { shareCard } from '../lib';
-import { useActivePark, useStore } from '../store';
+import { useActivePark, useArchived, useStore } from '../store';
 import { go, Sheet, Toast } from '../ui';
+import { RouteMap } from '../ParkShapes';
+import { SideGuide, sideShort } from '../SideGuide';
+
+/** "BS · obstacle behind · facing forward · obstacle on your left". */
+export function sideHint(item: PlanItem, park: Park | undefined, footing: Footing): string | undefined {
+  const spec = parseKey(item.variantKey);
+  if (!spec.side) return undefined;
+  const f = sideFacts(spec.trickId, spec.side, spec.obstacle);
+  if (!f) return undefined;
+  const parts = [sideShort(f)];
+  const onMap = park && item.obstacleId && park.obstacles.some((o) => o.id === item.obstacleId);
+  if (onMap && f.approach) parts.push(t(obstacleOnRight(f, footing, spec.stance) ? 'sideObstacleRight' : 'sideObstacleLeft'));
+  if (onMap && f.shape === 'ramp') parts.push(t(rampTurnsLeft(!!f.chestToWall, footing, spec.stance) ? 'sideTurnLeft' : 'sideTurnRight'));
+  return parts.join(' · ');
+}
+
+/** The park map with this item's route; tap for a bigger one. */
+function ItemMap({ items, focusId, park, footing, allRoutes }: { items: PlanItem[]; focusId?: string; park: Park | undefined; footing: Footing; allRoutes?: boolean }) {
+  const [big, setBig] = useState(false);
+  if (!park || !park.obstacles.length) return null;
+  const mapItems = items.map((item, i) => ({ item, n: items.length > 1 ? i + 1 : undefined }));
+  return (
+    <>
+      <button className="map-button" onClick={() => setBig(true)} aria-label={t('parkRoute')}>
+        <RouteMap park={park} items={mapItems} focusId={focusId} footing={footing} allRoutes={allRoutes} className="small" zoom />
+      </button>
+      <Sheet open={big} onClose={() => setBig(false)} title={t('parkRoute')}>
+        <RouteMap park={park} items={mapItems} focusId={focusId} footing={footing} allRoutes={allRoutes} />
+        <p className="muted small">{t('parkRouteHint')}</p>
+      </Sheet>
+    </>
+  );
+}
 
 interface Pos {
   b: number;
@@ -236,7 +270,12 @@ function ItemView({
   park: ReturnType<typeof useActivePark>;
 }) {
   const stats = useStore((s) => s.activeSession?.stats ?? {});
-  const item = block.items[index];
+  const footing = useStore((s) => s.profile.footing);
+  const archived = useArchived();
+  const archiveTrick = useStore((s) => s.archiveTrick);
+  // Tricks archived mid-session drop out, unless they were already tried.
+  const items = block.items.filter((it) => !archived[parseKey(it.variantKey).trickId] || (stats[it.id]?.attempts ?? 0) > 0);
+  const item = items[Math.min(index, items.length - 1)];
   if (!item) return null;
   const s = stats[item.id] ?? { attempts: 0, landed: 0 };
   const setSize = 10;
@@ -246,9 +285,9 @@ function ItemView({
 
   return (
     <div className="item-view">
-      {block.items.length > 1 && (
+      {items.length > 1 && (
         <div className="item-pills">
-          {block.items.map((it, i) => {
+          {items.map((it, i) => {
             const st = stats[it.id];
             return (
               <button key={it.id} className={(i === index ? 'on ' : '') + (st?.landed ? 'landed' : '')} onClick={() => onIndex(i)}>
@@ -262,7 +301,9 @@ function ItemView({
       <div className="trick-card" style={{ ['--obstacle' as string]: obstacleColor(item.variantKey) }}>
         <div className="trick-card-where">{whereLabel(item.variantKey, park, item.obstacleId)}</div>
         <h1 className="trick-card-name">{variantTitle(item.variantKey)}</h1>
+        {sideHint(item, park, footing) && <p className="side-hint">{sideHint(item, park, footing)}</p>}
         <p className="muted">{reasonText(item)}</p>
+        <ItemMap items={[item]} park={park} footing={footing} />
         <div className="trick-card-stats">
           <span className="big-num">{s.landed}</span>
           <span className="muted">/ {s.attempts}</span>
@@ -294,15 +335,20 @@ function ItemView({
         </button>
       </div>
 
-      {block.items.length > 1 && (
+      {items.length > 1 && (
         <div className="row between">
           <button className="btn ghost small" disabled={index === 0} onClick={() => onIndex(index - 1)}>
             ‹ {t('sessPrev')}
           </button>
-          <button className="btn ghost small" disabled={index >= block.items.length - 1} onClick={() => onIndex(index + 1)}>
+          <button className="btn ghost small" disabled={index >= items.length - 1} onClick={() => onIndex(index + 1)}>
             {t('sessNext')} ›
           </button>
         </div>
+      )}
+      {trick && block.kind !== 'warmup' && (s.landed === 0 || block.kind !== 'project') && (
+        <button className="btn ghost small archive-btn" onClick={() => archiveTrick(trick.id)}>
+          🗄 {t('archAction')}
+        </button>
       )}
     </div>
   );
@@ -315,6 +361,7 @@ function SkateGame({ block, onLog, onDone }: { block: PlanBlock; onLog: (item: P
   const setLetters = useStore((s) => s.setSkateLetters);
   const stats = useStore((s) => s.activeSession?.stats ?? {});
   const park = useActivePark();
+  const footing = useStore((s) => s.profile.footing);
   const played = block.items.filter((it) => (stats[it.id]?.attempts ?? 0) > 0).length;
   const over = letters >= 5 || played >= block.items.length;
   const item = block.items[played];
@@ -343,6 +390,7 @@ function SkateGame({ block, onLog, onDone }: { block: PlanBlock; onLog: (item: P
             <p className="muted small">
               {played + 1} / {block.items.length}
             </p>
+            <ItemMap items={[item]} park={park} footing={footing} />
           </div>
           <div className="hit-buttons">
             <button
@@ -370,8 +418,10 @@ function LineGame({ block, park, onDone }: { block: PlanBlock; park: ReturnType<
   // Line attempts are counted on a synthetic id so a failed line doesn't count against single tricks.
   const lineId = 'line:' + block.items[0]?.id;
   const line = stats[lineId] ?? { attempts: 0, landed: 0 };
+  const footing = useStore((s) => s.profile.footing);
   return (
     <div className="item-view">
+      <ItemMap items={block.items} park={park} footing={footing} allRoutes />
       <ol className="line-list">
         {block.items.map((it) => (
           <li key={it.id} style={{ ['--obstacle' as string]: obstacleColor(it.variantKey) }}>
@@ -410,11 +460,13 @@ function LineGame({ block, park, onDone }: { block: PlanBlock; park: ReturnType<
 export function TipsSheet({ item, onClose }: { item?: PlanItem; onClose: () => void }) {
   const spec = useMemo(() => (item ? parseKey(item.variantKey) : undefined), [item]);
   const trick = spec ? TRICK_BY_ID[spec.trickId] : undefined;
+  const footing = useStore((s) => s.profile.footing);
   return (
     <Sheet open={!!item && !!trick} onClose={onClose} title={item ? variantTitle(item.variantKey) : ''}>
       {trick && spec && (
         <div className="tips">
           {trick.obstacleTips[spec.obstacle] && <p className="tip-highlight">{L(trick.obstacleTips[spec.obstacle])}</p>}
+          {spec.side && <SideGuide trickId={trick.id} obstacle={spec.obstacle} footing={footing} only={spec.side} />}
           {spec.side && trick.sideNotes?.[spec.side] && <p className="muted">{L(trick.sideNotes[spec.side])}</p>}
           <h3>{t('sessSteps')}</h3>
           <ol className="steps">

@@ -94,7 +94,10 @@ export interface Obstacle {
   w: number;
   h: number;
   rotation: 0 | 90 | 180 | 270;
-  height: Height;
+  /** Old coarse size; kept for saves made before `size` existed. */
+  height?: Height;
+  /** Height in cm, number of steps or gap length in m, depending on the type (see data/obstacles SIZES). */
+  size?: number;
 }
 
 export interface Park {
@@ -136,6 +139,8 @@ export interface VariantProgress {
   landed: number;
   /** Number of sessions where it was consistent (>= 60% with >= 5 landed). */
   consistentSessions: number;
+  /** Landings per park obstacle (obstacle id -> count): which sizes the rider has already done. */
+  on?: Record<string, number>;
 }
 
 export type Feeling = 'fresh' | 'ok' | 'tired' | 'sore';
@@ -163,6 +168,7 @@ export type ReasonCode =
   | 'transfer-obstacle' // known trick, other obstacle
   | 'next' // a new trick whose prerequisites are met
   | 'revival' // dormant trick from the past
+  | 'bigger' // solid on a smaller obstacle of the same kind: size up
   | 'game' // S.K.A.T.E.
   | 'line'; // part of a line
 
@@ -211,11 +217,17 @@ export interface SessionLog {
   debrief?: Debrief;
 }
 
+/** How the rider got here: just starting, skating for years without a long break, or back after one. */
+export type Experience = 'new' | 'steady' | 'returned';
+
 export interface Profile {
   name?: string;
   footing: Footing;
-  /** Last year the rider skated before a break, e.g. 2007. Undefined if not returning. */
+  experience?: Experience;
+  /** Last year the rider skated before a break, e.g. 2007. Only for riders who came back. */
   pastYear?: number;
+  /** The year the rider came back, e.g. 2020. */
+  returnYear?: number;
   lang: Lang;
   onboarded: boolean;
 }

@@ -1,4 +1,4 @@
-import { OBSTACLES } from './data/obstacles';
+import { OBSTACLES, obstacleSize, sizeText } from './data/obstacles';
 import { getLang, reasonKey, t } from './i18n';
 import { obstacleTypeLabel, parseKey, trickName } from './domain/variants';
 import type { Park, PlanItem } from './domain/types';
@@ -23,7 +23,11 @@ export function variantLabel(key: string): string {
 export function whereLabel(key: string, park?: Park, obstacleId?: string): string {
   const spec = parseKey(key);
   const obstacle = obstacleId ? park?.obstacles.find((o) => o.id === obstacleId) : undefined;
-  if (obstacle) return obstacle.name || obstacleTypeLabel(obstacle.type, getLang());
+  if (obstacle) {
+    const name = obstacle.name || obstacleTypeLabel(obstacle.type, getLang());
+    const size = sizeText(obstacle.type, obstacleSize(obstacle), getLang());
+    return size ? `${name} · ${size}` : name;
+  }
   return obstacleTypeLabel(spec.obstacle, getLang());
 }
 

@@ -101,9 +101,23 @@ export function applySession(progress: Progress, session: Pick<SessionLog, 'bloc
   const levelChanges: LevelChange[] = [];
   const landedOn: Record<string, string[]> = {};
 
+  // Landings per obstacle, so the planner knows which sizes are already done.
+  const landedPer: Record<string, Record<string, number>> = {};
+  for (const item of session.blocks.flatMap((b) => b.items)) {
+    const landed = session.stats[item.id]?.landed ?? 0;
+    if (!item.obstacleId || !landed) continue;
+    const m = (landedPer[item.variantKey] ??= {});
+    m[item.obstacleId] = (m[item.obstacleId] ?? 0) + landed;
+  }
+
   for (const [key, s] of Object.entries(statsByVariant(session))) {
     const prev = next[key] ?? emptyProgress(key);
     const p: VariantProgress = { ...prev };
+    if (landedPer[key]) {
+      const on = { ...(prev.on ?? {}) };
+      for (const [id, n] of Object.entries(landedPer[key])) on[id] = (on[id] ?? 0) + n;
+      p.on = on;
+    }
     p.attempts += s.attempts;
     p.landed += s.landed;
     p.lastPracticedAt = now;

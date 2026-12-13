@@ -1,6 +1,6 @@
-import { HEIGHT_MOD, OBSTACLES } from '../data/obstacles';
+import { OBSTACLES } from '../data/obstacles';
 import { TRICKS, TRICK_BY_ID } from '../data/tricks';
-import type { Height, Lang, ObstacleType, Side, Stance, TrickDef } from './types';
+import type { Lang, ObstacleType, Side, Stance, TrickDef } from './types';
 
 /** One cell of the trick matrix. */
 export interface VariantSpec {
@@ -55,14 +55,16 @@ export function obstacleTypeLabel(type: ObstacleType, lang: Lang): string {
 
 const STANCE_MOD: Record<Stance, number> = { regular: 0, fakie: 0.75, nollie: 1.25, switch: 1.75 };
 
-/** Estimated difficulty of a variant, 1..~14. */
-export function variantDifficulty(v: VariantSpec, height?: Height): number {
+/**
+ * Estimated difficulty of a variant, 1..~14.
+ * `sizeMod` is the extra for a particular obstacle's size (see data/obstacles sizeMod): a waist-high bar is not a low one.
+ */
+export function variantDifficulty(v: VariantSpec, sizeMod = 0): number {
   const trick = TRICK_BY_ID[v.trickId];
   if (!trick) return 10;
   const learnedOn = trick.obstacles[0];
   const obstacleMod = v.obstacle === learnedOn ? 0 : Math.max(0.5, OBSTACLES[v.obstacle].difficultyMod);
-  const heightMod = height && v.obstacle !== 'flat' ? HEIGHT_MOD[height] : 0;
-  return trick.difficulty + STANCE_MOD[v.stance] + obstacleMod + heightMod;
+  return trick.difficulty + STANCE_MOD[v.stance] + obstacleMod + (v.obstacle === 'flat' ? 0 : sizeMod);
 }
 
 export function sidesOf(trick: TrickDef): (Side | null)[] {

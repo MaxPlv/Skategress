@@ -1,4 +1,4 @@
-import { OBSTACLES } from './data/obstacles';
+import { OBSTACLES, SIZES } from './data/obstacles';
 import { obstacleTypeLabel } from './domain/variants';
 import { getLang } from './i18n';
 import { uid } from './store';
@@ -20,21 +20,29 @@ function overlaps(a: { x: number; y: number; w: number; h: number }, b: { x: num
   return a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
 }
 
-/** A new obstacle of a type, placed in the first free spot of the park grid. */
-export function newObstacle(park: Pick<Park, 'width' | 'height' | 'obstacles'>, type: ObstacleType): Obstacle {
+/** Default footprint: stairs and handrails get longer with more steps. */
+function defaultFootprint(type: ObstacleType, size: number | undefined): { w: number; h: number } {
   const meta = OBSTACLES[type];
+  if (type === 'stairs' && size) return { w: meta.w, h: Math.max(1.5, Math.round((size * 0.35 + 0.4) * 2) / 2) };
+  if (type === 'rail' && size) return { w: Math.max(2.5, Math.round((size * 0.4 + 1.5) * 2) / 2), h: meta.h };
+  if (type === 'gap' && size) return { w: meta.w, h: Math.max(1.5, size + 1) };
+  return { w: meta.w, h: meta.h };
+}
+
+/** A new obstacle of a type, placed in the first free spot of the park grid. */
+export function newObstacle(park: Pick<Park, 'width' | 'height' | 'obstacles'>, type: ObstacleType, size?: number): Obstacle {
   const sameType = park.obstacles.filter((o) => o.type === type).length;
   const base = obstacleTypeLabel(type, getLang());
+  const s = size ?? SIZES[type]?.default;
   const o: Obstacle = {
     id: uid('o'),
     type,
     name: sameType ? `${base} ${sameType + 1}` : base,
     x: 1,
     y: 1,
-    w: meta.w,
-    h: meta.h,
+    ...defaultFootprint(type, s),
     rotation: 0,
-    height: 'low',
+    size: s,
   };
   const rects = park.obstacles.map((p) => ({ x: p.x, y: p.y, ...footprint(p) }));
   for (let y = 1; y + o.h <= park.height - 1; y++) {

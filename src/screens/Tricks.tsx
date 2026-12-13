@@ -8,26 +8,38 @@ import { makeKey, sidesOf, trickName, tutorialUrl, type VariantSpec } from '../d
 import { CATEGORIES, type Category, type Level, type ObstacleType } from '../domain/types';
 import { categoryLabel, getLang, L, levelLabel, t } from '../i18n';
 import { variantTitle } from '../describe';
-import { useActivePark, useStore } from '../store';
+import { useActivePark, useArchived, useStore } from '../store';
 import { Empty, go, LevelDot, Segmented, Sheet } from '../ui';
+import { CheatSheet, SideGuide } from '../SideGuide';
+import type { TrickDef } from '../domain/types';
 
 export function Tricks() {
   const progress = useStore((s) => s.progress);
   const projectKey = useStore((s) => s.projectKey);
+  const archived = useArchived();
+  const unarchiveTrick = useStore((s) => s.unarchiveTrick);
   const [q, setQ] = useState('');
   const [cat, setCat] = useState<Category | 'all'>('all');
+  const [cheat, setCheat] = useState(false);
+  const [showArchive, setShowArchive] = useState(false);
   const projectTrick = projectKey?.split('|')[0];
 
-  const list = useMemo(() => {
+  const matches = useMemo(() => {
     const query = q.trim().toLowerCase();
     return TRICKS.filter((tr) => (cat === 'all' || tr.category === cat) && (!query || tr.name.toLowerCase().includes(query) || L(tr.summary).toLowerCase().includes(query)));
   }, [q, cat]);
+  const list = matches.filter((tr) => !archived[tr.id]);
+  const inArchive = matches.filter((tr) => archived[tr.id]);
 
   return (
     <div className="screen">
       <header className="screen-head">
         <h1>{t('tricksTitle')}</h1>
+        <button className="btn small" onClick={() => setCheat(true)}>
+          FS / BS ?
+        </button>
       </header>
+      <CheatSheet open={cheat} onClose={() => setCheat(false)} />
       <input className="search" type="search" placeholder={t('tricksSearch')} value={q} onChange={(e) => setQ(e.target.value)} />
       <div className="chip-scroll">
         {(['all', ...CATEGORIES] as const).map((c) => (
@@ -58,6 +70,33 @@ export function Tricks() {
         })}
       </ul>
       {!list.length && <Empty>—</Empty>}
+      {inArchive.length > 0 && (
+        <section className="archive">
+          <button className="btn ghost small" onClick={() => setShowArchive(!showArchive)}>
+            🗄 {t('archTitle')} · {inArchive.length} {showArchive ? '▾' : '▸'}
+          </button>
+          {showArchive && (
+            <>
+              <p className="muted small">{t('archHint')}</p>
+              <ul className="trick-list archived">
+                {inArchive.map((tr: TrickDef) => (
+                  <li key={tr.id}>
+                    <div className="archived-row">
+                      <button className="grow" onClick={() => go('tricks/' + encodeURIComponent(tr.id))}>
+                        <div className="trick-list-name">{tr.name}</div>
+                        <div className="muted small">{L(tr.summary)}</div>
+                      </button>
+                      <button className="btn small" onClick={() => unarchiveTrick(tr.id)}>
+                        {t('archRestore')}
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+      )}
     </div>
   );
 }
@@ -68,6 +107,10 @@ export function TrickDetail({ id }: { id: string }) {
   const projectKey = useStore((s) => s.projectKey);
   const setProject = useStore((s) => s.setProject);
   const setLevel = useStore((s) => s.setLevel);
+  const footing = useStore((s) => s.profile.footing);
+  const archived = useArchived();
+  const archiveTrick = useStore((s) => s.archiveTrick);
+  const unarchiveTrick = useStore((s) => s.unarchiveTrick);
   const park = useActivePark();
   const types = availableTypes(park);
   const [obstacle, setObstacle] = useState<ObstacleType>(() => trick?.obstacles.find((o) => types.has(o)) ?? trick?.obstacles[0] ?? 'flat');
@@ -95,6 +138,14 @@ export function TrickDetail({ id }: { id: string }) {
         <h1 className="grow">{trick.name}</h1>
       </header>
       <p className="lead">{L(trick.summary)}</p>
+      {archived[trick.id] && (
+        <div className="card archive-banner">
+          <span>🗄 {t('archBanner')}</span>
+          <button className="btn small" onClick={() => unarchiveTrick(trick.id)}>
+            {t('archRestore')}
+          </button>
+        </div>
+      )}
       <div className="meta-row">
         <span className="tag">{categoryLabel(trick.category)}</span>
         <span className="tag">
@@ -158,6 +209,8 @@ export function TrickDetail({ id }: { id: string }) {
           ))}
         </ol>
       </section>
+
+      {trick.sides && <SideGuide trickId={trick.id} obstacle={obstacle} footing={footing} />}
 
       {trick.sideNotes && (
         <section>
@@ -234,6 +287,13 @@ export function TrickDetail({ id }: { id: string }) {
       <a className="btn" href={tutorialUrl({ trickId: trick.id, side: sides[0], stance: 'regular' })} target="_blank" rel="noreferrer">
         ▶ {t('trickTutorial')}
       </a>
+
+      {!archived[trick.id] && (
+        <button className="btn ghost archive-btn" onClick={() => archiveTrick(trick.id)}>
+          🗄 {t('archAction')}
+        </button>
+      )}
+      {!archived[trick.id] && <p className="muted small">{t('archHint')}</p>}
 
       <Sheet open={!!cell} onClose={() => setCell(undefined)} title={cellKey ? `${variantTitle(cellKey)} · ${L(OBSTACLES[obstacle].label)}` : ''}>
         {cell && cellKey && (

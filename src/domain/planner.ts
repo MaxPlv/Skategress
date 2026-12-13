@@ -1,7 +1,8 @@
+import { sizeMod } from '../data/obstacles';
 import { TRICKS, TRICK_BY_ID } from '../data/tricks';
 import { DAY, isDue, type Progress } from './mastery';
 import { makeKey, parseKey, rootVariants, variantDifficulty, variantsOf, type VariantSpec } from './variants';
-import type { BlockKind, Category, Feeling, Height, Obstacle, ObstacleType, Park, PlanBlock, PlanItem, ReasonCode } from './types';
+import type { BlockKind, Category, Feeling, Obstacle, ObstacleType, Park, PlanBlock, PlanItem, ReasonCode, VariantProgress } from './types';
 
 export interface Candidate {
   key: string;
@@ -21,6 +22,8 @@ export interface PlanOptions {
   projectKey?: string;
   /** Number of finished sessions (alternates the game block). */
   sessionCount: number;
+  /** Trick ids the rider doesn't want to learn: never suggested. */
+  archived?: Set<string>;
   rand?: () => number;
 }
 
@@ -28,8 +31,6 @@ export interface Plan {
   blocks: PlanBlock[];
   projectKey?: string;
 }
-
-const HEIGHT_ORDER: Record<Height, number> = { low: 0, mid: 1, high: 2 };
 
 let idCounter = 0;
 function newId(prefix: string): string {
@@ -48,14 +49,51 @@ function obstaclesOfType(park: Park | undefined, type: ObstacleType): Obstacle[]
   return (park?.obstacles ?? []).filter((o) => o.type === type);
 }
 
-/** The easiest (lowest) obstacle of a type: where to try something new. */
-function easiestObstacle(park: Park | undefined, type: ObstacleType): Obstacle | undefined {
-  return [...obstaclesOfType(park, type)].sort((a, b) => HEIGHT_ORDER[a.height] - HEIGHT_ORDER[b.height])[0];
+/** Obstacles of a type, smallest first. */
+function bySize(park: Park | undefined, type: ObstacleType): Obstacle[] {
+  return [...obstaclesOfType(park, type)].sort((a, b) => sizeMod(a) - sizeMod(b));
 }
 
-function anyObstacle(park: Park | undefined, type: ObstacleType, rand: () => number): Obstacle | undefined {
-  const list = obstaclesOfType(park, type);
-  return list.length ? list[Math.floor(rand() * list.length)] : undefined;
+/** The easiest (smallest) obstacle of a type: where to try something new. */
+export function easiestObstacle(park: Park | undefined, type: ObstacleType): Obstacle | undefined {
+  return bySize(park, type)[0];
+}
+
+/**
+ * Where to do a trick the rider already knows: one of the obstacles it was landed on,
+ * otherwise the smallest one. Never sends a known-on-a-low-bar trick to a waist-high bar.
+ */
+export function comfortObstacle(park: Park | undefined, type: ObstacleType, p: VariantProgress | undefined, rand: () => number): Obstacle | undefined {
+  const list = bySize(park, type);
+  const done = list.filter((o) => (p?.on?.[o.id] ?? 0) > 0);
+  if (done.length) return done[Math.floor(rand() * done.length)];
+  return list[0];
+}
+
+/**
+ * The next size up: the rider is consistent on this kind of obstacle, and the park has a bigger one
+ * they haven't landed it on yet. One step at a time, never a jump of more than ~1 difficulty point.
+ */
+export function stepUps(progress: Progress, park: Park | undefined, archived?: Set<string>, feeling: Feeling = 'ok'): Candidate[] {
+  const out: Candidate[] = [];
+  if (!park) return out;
+  for (const p of Object.values(progress)) {
+    if (p.level < 3) continue;
+    const spec = parseKey(p.key);
+    const trick = TRICK_BY_ID[spec.trickId];
+    if (!trick || spec.obstacle === 'flat' || archived?.has(trick.id)) continue;
+    if (feeling === 'sore' || (feeling === 'tired' && trick.risk >= 2)) continue;
+    const list = bySize(park, spec.obstacle);
+    if (list.length < 2) continue;
+    const doneIdx = list.map((o, i) => ((p.on?.[o.id] ?? 0) > 0 ? i : -1)).filter((i) => i >= 0);
+    // Without records per obstacle, assume the smallest one is done.
+    const best = doneIdx.length ? Math.max(...doneIdx) : 0;
+    const next = list.slice(best + 1).find((o) => sizeMod(o) > sizeMod(list[best]));
+    if (!next || sizeMod(next) - sizeMod(list[best]) > 1.25) continue;
+    const difficulty = variantDifficulty(spec, sizeMod(next));
+    out.push({ key: p.key, spec, obstacleId: next.id, difficulty, reason: 'bigger', score: -difficulty });
+  }
+  return out.sort((a, b) => b.score - a.score);
 }
 
 /** Trick ids that have at least one landed variant. */
@@ -96,7 +134,7 @@ function categoryShares(progress: Progress): Record<Category, number> {
  * - a new trick whose prerequisites are landed;
  * - a known trick on the other side, in another stance, or on another obstacle.
  */
-export function frontier(progress: Progress, park: Park | undefined, feeling: Feeling = 'ok', onlyType?: ObstacleType): Candidate[] {
+export function frontier(progress: Progress, park: Park | undefined, feeling: Feeling = 'ok', onlyType?: ObstacleType, archived?: Set<string>): Candidate[] {
   const types = availableTypes(park);
   const landed = landedTrickIds(progress);
   const skill = skillEstimate(progress);
@@ -105,6 +143,7 @@ export function frontier(progress: Progress, park: Park | undefined, feeling: Fe
   const out: Candidate[] = [];
 
   for (const trick of TRICKS) {
+    if (archived?.has(trick.id)) continue;
     if (feeling === 'sore' && trick.risk >= 2) continue;
     const prereqsMet = trick.prereqs.every((id) => !TRICK_BY_ID[id] || landed.has(id));
     for (const spec of variantsOf(trick, types)) {
@@ -144,7 +183,7 @@ export function frontier(progress: Progress, park: Park | undefined, feeling: Fe
       if (!reason) continue;
 
       const obstacle = spec.obstacle === 'flat' ? undefined : easiestObstacle(park, spec.obstacle);
-      const difficulty = variantDifficulty(spec, obstacle?.height);
+      const difficulty = variantDifficulty(spec, obstacle ? sizeMod(obstacle) : 0);
       if (difficulty > skill + 3) continue;
 
       let score = -Math.abs(difficulty - (skill + 0.75));
@@ -175,9 +214,12 @@ function shuffle<T>(arr: T[], rand: () => number): T[] {
 }
 
 /** Known (landed) variants that can be done in this park. */
-function knownHere(progress: Progress, park: Park | undefined) {
+function knownHere(progress: Progress, park: Park | undefined, archived?: Set<string>) {
   const types = availableTypes(park);
-  return Object.values(progress).filter((p) => p.level >= 2 && types.has(parseKey(p.key).obstacle));
+  return Object.values(progress).filter((p) => {
+    const spec = parseKey(p.key);
+    return p.level >= 2 && types.has(spec.obstacle) && !archived?.has(spec.trickId);
+  });
 }
 
 const WEIGHTS: Record<Feeling, Record<BlockKind, number>> = {
@@ -192,8 +234,9 @@ export function generatePlan(progress: Progress, park: Park | undefined, opts: P
   const rand = opts.rand ?? Math.random;
   const { now, feeling, minutes } = opts;
   const types = availableTypes(park);
-  const candidates = frontier(progress, park, feeling);
-  const known = knownHere(progress, park);
+  const archived = opts.archived;
+  const candidates = frontier(progress, park, feeling, undefined, archived);
+  const known = knownHere(progress, park, archived);
   const usedKeys = new Set<string>();
 
   // Project: keep the current one until it's consistent, otherwise pick the best new trick.
@@ -201,7 +244,7 @@ export function generatePlan(progress: Progress, park: Park | undefined, opts: P
   let projectKey: string | undefined;
   const current = opts.projectKey ? progress[opts.projectKey] : undefined;
   const currentSpec = opts.projectKey ? parseKey(opts.projectKey) : undefined;
-  if (opts.projectKey && currentSpec && types.has(currentSpec.obstacle) && (current?.level ?? 0) < 3 && TRICK_BY_ID[currentSpec.trickId]) {
+  if (opts.projectKey && currentSpec && types.has(currentSpec.obstacle) && (current?.level ?? 0) < 3 && TRICK_BY_ID[currentSpec.trickId] && !archived?.has(currentSpec.trickId)) {
     const trick = TRICK_BY_ID[currentSpec.trickId];
     if (!(feeling === 'sore' && trick.risk >= 2)) {
       const obstacle = currentSpec.obstacle === 'flat' ? undefined : easiestObstacle(park, currentSpec.obstacle);
@@ -219,10 +262,16 @@ export function generatePlan(progress: Progress, park: Park | undefined, opts: P
   if (project) usedKeys.add(project.variantKey);
   const projectTrick = projectKey ? parseKey(projectKey).trickId : undefined;
 
-  // Variations: transfers and next tricks on different obstacles.
+  // Variations: one size-up if there is one, then transfers and next tricks on different obstacles.
   const variationCount = minutes <= 60 ? 2 : 3;
   const variations: PlanItem[] = [];
   const usedTypes = new Set<ObstacleType>();
+  const bigger = stepUps(progress, park, archived, feeling).find((c) => c.spec.trickId !== projectTrick);
+  if (bigger) {
+    variations.push(itemFromCandidate(bigger));
+    usedKeys.add(bigger.key);
+    usedTypes.add(bigger.spec.obstacle);
+  }
   for (const pass of [0, 1]) {
     for (const c of candidates) {
       if (variations.length >= variationCount) break;
@@ -241,14 +290,14 @@ export function generatePlan(progress: Progress, park: Park | undefined, opts: P
     .map((p) => {
       const spec = parseKey(p.key);
       const trick = TRICK_BY_ID[spec.trickId];
-      if (!trick) return undefined;
+      if (!trick || archived?.has(trick.id)) return undefined;
       if (feeling === 'sore' && trick.risk >= 2) return undefined;
       // If the park lacks the obstacle, try the trick on another one it has.
       const type = types.has(spec.obstacle) ? spec.obstacle : trick.obstacles.find((o) => types.has(o));
       if (!type) return undefined;
       const s = { ...spec, obstacle: type };
       const obstacle = type === 'flat' ? undefined : easiestObstacle(park, type);
-      return { s, obstacle, d: variantDifficulty(s, obstacle?.height) };
+      return { s, obstacle, d: variantDifficulty(s, obstacle ? sizeMod(obstacle) : 0) };
     })
     .filter((x): x is NonNullable<typeof x> => !!x)
     .sort((a, b) => a.d - b.d)
@@ -276,7 +325,7 @@ export function generatePlan(progress: Progress, park: Park | undefined, opts: P
     // Nothing known yet: warm up with the basics.
     for (const id of ['kickturn', 'manual', 'ollie']) {
       const t = TRICK_BY_ID[id];
-      if (!t) continue;
+      if (!t || archived?.has(id)) continue;
       const spec = rootVariants(t).find((v) => types.has(v.obstacle)) ?? { ...rootVariants(t)[0], obstacle: 'flat' as ObstacleType };
       if (!types.has(spec.obstacle)) continue;
       const key = makeKey(spec);
@@ -287,7 +336,7 @@ export function generatePlan(progress: Progress, park: Park | undefined, opts: P
   const warmup: PlanItem[] = warmupPicks.map((w) => {
     usedKeys.add(w.key);
     const spec = parseKey(w.key);
-    return { id: newId('it'), variantKey: w.key, obstacleId: spec.obstacle === 'flat' ? undefined : anyObstacle(park, spec.obstacle, rand)?.id, reason: w.reason };
+    return { id: newId('it'), variantKey: w.key, obstacleId: spec.obstacle === 'flat' ? undefined : comfortObstacle(park, spec.obstacle, progress[w.key], rand)?.id, reason: w.reason };
   });
 
   // Game: S.K.A.T.E. against yourself, or a line through the park.
@@ -307,7 +356,7 @@ export function generatePlan(progress: Progress, park: Park | undefined, opts: P
         minutes: 0,
         items: picks.map((p) => {
           const spec = parseKey(p.key);
-          return { id: newId('it'), variantKey: p.key, obstacleId: spec.obstacle === 'flat' ? undefined : anyObstacle(park, spec.obstacle, rand)?.id, reason: 'game' as ReasonCode };
+          return { id: newId('it'), variantKey: p.key, obstacleId: spec.obstacle === 'flat' ? undefined : comfortObstacle(park, spec.obstacle, p, rand)?.id, reason: 'game' as ReasonCode };
         }),
       };
     } else {
@@ -318,7 +367,7 @@ export function generatePlan(progress: Progress, park: Park | undefined, opts: P
         const spec = parseKey(p.key);
         if (seen.has(spec.obstacle)) continue;
         seen.add(spec.obstacle);
-        line.push({ id: newId('it'), variantKey: p.key, obstacleId: spec.obstacle === 'flat' ? undefined : anyObstacle(park, spec.obstacle, rand)?.id, reason: 'line' });
+        line.push({ id: newId('it'), variantKey: p.key, obstacleId: spec.obstacle === 'flat' ? undefined : comfortObstacle(park, spec.obstacle, p, rand)?.id, reason: 'line' });
         if (line.length === 3) break;
       }
       if (line.length >= 2) game = { kind: 'game', mode, minutes: 0, items: line };

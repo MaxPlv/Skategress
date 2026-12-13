@@ -32,9 +32,10 @@ export interface QuestState {
  * "Catch up with your {year} self": revive every trick you could do back then.
  * Then "Overtake": know more tricks than back then.
  */
-export function quest(progress: Progress, pastYear: number | undefined, pastSkillCount: number | undefined): QuestState {
+export function quest(progress: Progress, pastYear: number | undefined, pastSkillCount: number | undefined, archived?: Set<string>): QuestState {
   const all = Object.values(progress);
-  const wasDormant = all.filter((p) => p.wasDormant);
+  // Archived tricks don't count: catching up means the tricks you still want.
+  const wasDormant = all.filter((p) => p.wasDormant && !archived?.has(parseKey(p.key).trickId));
   if (!pastYear || !wasDormant.length) return { kind: 'none', done: 0, total: 0 };
   const revived = wasDormant.filter((p) => !p.dormant).length;
   if (revived < wasDormant.length) return { kind: 'catch-up', done: revived, total: wasDormant.length, year: pastYear };
@@ -44,10 +45,10 @@ export function quest(progress: Progress, pastYear: number | undefined, pastSkil
 }
 
 /** Distinct trick + side pairs landed on one obstacle, out of all that are possible there. */
-export function obstacleCollection(obstacle: Obstacle, landedKeys: string[] | undefined): { done: number; total: number } {
+export function obstacleCollection(obstacle: Obstacle, landedKeys: string[] | undefined, archived?: Set<string>): { done: number; total: number } {
   const possible = new Set<string>();
   for (const t of TRICKS) {
-    if (!t.obstacles.includes(obstacle.type)) continue;
+    if (!t.obstacles.includes(obstacle.type) || archived?.has(t.id)) continue;
     for (const side of sidesOf(t)) possible.add(`${t.id}|${side ?? '-'}`);
   }
   const done = new Set<string>();

@@ -1291,3 +1291,239 @@ button:focus-visible {
 .version {
   text-align: center;
 }
+
+/* ───────── Route map ───────── */
+.map-button {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+.route-map.small {
+  margin: 4px 0;
+}
+.route-map.small svg {
+  max-height: 190px;
+  width: 100%;
+}
+.plan-map h3 {
+  margin-top: 0;
+}
+.plan-map .route-map {
+  margin-bottom: 6px;
+}
+.plan-item {
+  cursor: pointer;
+  border-radius: 10px;
+}
+.plan-item.focus {
+  background: var(--surface-2);
+}
+.plan-num {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 11px;
+  border: 1.5px solid var(--accent);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  margin-top: 2px;
+}
+.plan-item.focus .plan-num {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.plan-archive {
+  flex: none;
+  opacity: 0.55;
+  min-width: 32px;
+}
+.side-hint {
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 600;
+  margin: 2px 0 0;
+}
+.archive-btn {
+  align-self: center;
+  opacity: 0.75;
+}
+.archive-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 14px;
+}
+.archive {
+  margin-top: 18px;
+}
+.trick-list.archived {
+  opacity: 0.7;
+}
+.archived-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.trick-list .archived-row > button.grow {
+  display: block;
+  width: auto;
+  border-bottom: 0;
+}
+.trick-list .archived-row > button.btn {
+  width: auto;
+  flex: none;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  background: var(--surface);
+}
+
+/* ───────── FS / BS guide ───────── */
+.side-guide h3 {
+  margin-bottom: 8px;
+}
+.side-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+@media (min-width: 560px) {
+  .side-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.side-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+}
+.side-name {
+  font-size: 18px;
+  color: var(--accent);
+}
+.side-diagram {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 6px 0;
+}
+.sd-label {
+  font-size: 11px;
+  fill: var(--muted);
+}
+.side-lines li {
+  font-size: 14px;
+  padding: 3px 0 3px 14px;
+  position: relative;
+}
+.side-lines li::before {
+  content: '•';
+  position: absolute;
+  left: 0;
+  color: var(--accent);
+}
+.cheat {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  margin-top: 10px;
+}
+.cheat th,
+.cheat td {
+  text-align: left;
+  padding: 7px 6px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+.cheat thead th {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+/* ───────── Obstacle catalog ───────── */
+.picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+}
+.picker-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 4px 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+}
+.picker-card.on {
+  border-color: var(--accent);
+  background: var(--surface-2);
+}
+.iso-icon {
+  display: block;
+}
+.picker-size {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.size-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.size-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 7px 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+.size-chip span {
+  color: var(--muted);
+  font-size: 11px;
+}
+.size-chip.on {
+  border-color: var(--accent);
+}
+.size-chip.on strong {
+  color: var(--accent);
+}
+.chips li .swatch {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  vertical-align: middle;
+}
+.choice-cards.stack {
+  grid-template-columns: 1fr;
+}
+.year-row {
+  align-items: flex-end;
+}
+.year-row .field {
+  min-width: 0;
+}

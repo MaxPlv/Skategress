@@ -1,25 +1,77 @@
 import { useMemo, useState } from 'react';
-import { OBSTACLES } from '../data/obstacles';
+import { OBSTACLES, sizeText } from '../data/obstacles';
 import { TRICK_BY_ID } from '../data/tricks';
 import { categoryLabel, getLang, L, setLang, t } from '../i18n';
 import { archaeologyVariants, makeKey, trickName } from '../domain/variants';
 import type { ArchaeologyChoice } from '../domain/mastery';
-import { CATEGORIES, OBSTACLE_TYPES, type Category, type ObstacleType } from '../domain/types';
+import { CATEGORIES, type Category, type Experience, type ObstacleType } from '../domain/types';
 import { newObstacle, newPark } from '../park';
 import { useStore } from '../store';
 import { Segmented } from '../ui';
+import { ObstaclePicker } from '../Catalog';
+
+/** Older saves only had pastYear: a year means the rider came back. */
+export function experienceOf(p: { experience?: Experience; pastYear?: number }): Experience {
+  return p.experience ?? (p.pastYear ? 'returned' : 'steady');
+}
+
+/** The three ways to answer "your skating so far", with the years for a comeback. */
+export function ExperienceFields({
+  experience,
+  pastYear,
+  returnYear,
+  onChange,
+}: {
+  experience: Experience;
+  pastYear: number;
+  returnYear: number;
+  onChange: (patch: { experience?: Experience; pastYear?: number; returnYear?: number }) => void;
+}) {
+  const thisYear = new Date().getFullYear();
+  const options: { value: Experience; title: string; hint: string }[] = [
+    { value: 'new', title: t('obExpNew'), hint: t('obExpNewHint') },
+    { value: 'steady', title: t('obExpSteady'), hint: t('obExpSteadyHint') },
+    { value: 'returned', title: t('obExpReturned'), hint: t('obExpReturnedHint') },
+  ];
+  return (
+    <>
+      <div className="choice-cards stack">
+        {options.map((o) => (
+          <button key={o.value} className={'choice-card' + (experience === o.value ? ' on' : '')} onClick={() => onChange({ experience: o.value })}>
+            <strong>{o.title}</strong>
+            <span>{o.hint}</span>
+          </button>
+        ))}
+      </div>
+      {experience === 'returned' && (
+        <div className="row gap year-row">
+          <label className="field grow">
+            <span className="field-label">{t('obPastYear')}</span>
+            <input type="number" inputMode="numeric" min={1970} max={thisYear} value={pastYear} onChange={(e) => onChange({ pastYear: Number(e.target.value) })} />
+          </label>
+          <label className="field grow">
+            <span className="field-label">{t('obReturnYear')}</span>
+            <input type="number" inputMode="numeric" min={1970} max={thisYear} value={returnYear} onChange={(e) => onChange({ returnYear: Number(e.target.value) })} />
+          </label>
+        </div>
+      )}
+    </>
+  );
+}
 
 export function Onboarding() {
   const profile = useStore((s) => s.profile);
   const setProfile = useStore((s) => s.setProfile);
   const completeOnboarding = useStore((s) => s.completeOnboarding);
   const [step, setStep] = useState(0);
-  const [returning, setReturning] = useState<boolean>(profile.pastYear !== undefined);
+  const [experience, setExperience] = useState<Experience>(profile.experience ?? 'steady');
   const [year, setYear] = useState<number>(profile.pastYear ?? 2007);
+  const [returnYear, setReturnYear] = useState<number>(profile.returnYear ?? 2020);
+  const returning = experience === 'returned';
   const [choices, setChoices] = useState<Record<string, ArchaeologyChoice>>({});
   const [parkName, setParkName] = useState('');
   const [city, setCity] = useState('');
-  const [counts, setCounts] = useState<Partial<Record<ObstacleType, number>>>({});
+  const [added, setAdded] = useState<{ type: ObstacleType; size?: number }[]>([]);
 
   const groups = useMemo(() => {
     const byCat = new Map<Category, ReturnType<typeof archaeologyVariants>>();
@@ -35,14 +87,11 @@ export function Onboarding() {
   const marked = Object.values(choices).filter((c) => c !== 'never').length;
 
   function finish() {
-    setProfile({ pastYear: returning ? year : undefined });
+    setProfile({ experience, pastYear: returning ? year : undefined, returnYear: returning ? returnYear : undefined });
     let park = undefined;
-    const total = Object.values(counts).reduce((a, b) => a + (b ?? 0), 0);
-    if (parkName.trim() || total) {
+    if (parkName.trim() || added.length) {
       park = newPark(parkName.trim() || (getLang() === 'ru' ? 'Мой парк' : 'My park'), city.trim() || undefined);
-      for (const type of OBSTACLE_TYPES) {
-        for (let i = 0; i < (counts[type] ?? 0); i++) park.obstacles.push(newObstacle(park, type));
-      }
+      for (const a of added) park.obstacles.push(newObstacle(park, a.type, a.size));
     }
     completeOnboarding(choices, park);
     window.location.hash = '/today';
@@ -51,7 +100,7 @@ export function Onboarding() {
   const options: { value: ArchaeologyChoice; label: string }[] = [
     { value: 'now', label: t('obArchNow') },
     { value: 'sometimes', label: t('obArchSometimes') },
-    ...(returning ? [{ value: 'past' as ArchaeologyChoice, label: t('obArchPast') }] : []),
+    ...(experience !== 'new' ? [{ value: 'past' as ArchaeologyChoice, label: t('obArchPast') }] : []),
     { value: 'never', label: t('obArchNever') },
   ];
 
@@ -91,21 +140,17 @@ export function Onboarding() {
               </button>
             ))}
           </div>
-          <h2>{t('obPast')}</h2>
-          <div className="choice-cards">
-            <button className={'choice-card' + (returning ? ' on' : '')} onClick={() => setReturning(true)}>
-              <strong>{t('obPastYes')}</strong>
-            </button>
-            <button className={'choice-card' + (!returning ? ' on' : '')} onClick={() => setReturning(false)}>
-              <strong>{t('obPastNo')}</strong>
-            </button>
-          </div>
-          {returning && (
-            <label className="field">
-              <span className="field-label">{t('obPastYear')}</span>
-              <input type="number" inputMode="numeric" min={1970} max={new Date().getFullYear()} value={year} onChange={(e) => setYear(Number(e.target.value))} />
-            </label>
-          )}
+          <h2>{t('obExp')}</h2>
+          <ExperienceFields
+            experience={experience}
+            pastYear={year}
+            returnYear={returnYear}
+            onChange={(p) => {
+              if (p.experience) setExperience(p.experience);
+              if (p.pastYear !== undefined) setYear(p.pastYear);
+              if (p.returnYear !== undefined) setReturnYear(p.returnYear);
+            }}
+          />
           <div className="ob-nav">
             <button className="btn ghost" onClick={() => setStep(0)}>
               {t('obBack')}
@@ -163,21 +208,20 @@ export function Onboarding() {
             <span className="field-label">{t('obParkCity')}</span>
             <input value={city} onChange={(e) => setCity(e.target.value)} placeholder="Valencia" />
           </label>
-          <div className="type-counters">
-            {OBSTACLE_TYPES.filter((ty) => OBSTACLES[ty].placeable).map((ty) => (
-              <div key={ty} className="type-counter">
-                <span className="swatch" style={{ background: OBSTACLES[ty].color }} />
-                <span className="grow">{L(OBSTACLES[ty].label)}</span>
-                <button className="btn icon" aria-label="-" onClick={() => setCounts((c) => ({ ...c, [ty]: Math.max(0, (c[ty] ?? 0) - 1) }))}>
-                  −
-                </button>
-                <span className="count">{counts[ty] ?? 0}</span>
-                <button className="btn icon" aria-label="+" onClick={() => setCounts((c) => ({ ...c, [ty]: (c[ty] ?? 0) + 1 }))}>
-                  +
-                </button>
-              </div>
-            ))}
-          </div>
+          <ObstaclePicker onAdd={(type, size) => setAdded((a) => [...a, { type, size }])} />
+          {added.length > 0 && (
+            <>
+              <h3>{t('obParkAdded')}</h3>
+              <ul className="chips">
+                {added.map((a, i) => (
+                  <li key={i} onClick={() => setAdded((list) => list.filter((_, j) => j !== i))}>
+                    <span className="swatch" style={{ background: OBSTACLES[a.type].color }} /> {L(OBSTACLES[a.type].label)}
+                    {a.size !== undefined && ` · ${sizeText(a.type, a.size, getLang())}`} ✕
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
           <div className="ob-nav">
             <button className="btn ghost" onClick={() => setStep(2)}>
               {t('obBack')}

@@ -3,7 +3,8 @@ import { ACHIEVEMENTS } from '../domain/achievements';
 import { obstacleCollection, quest, radar, RADAR_AXES, totals } from '../domain/stats';
 import { categoryLabel, feelingLabel, getLang, L, t } from '../i18n';
 import { variantLabel } from '../describe';
-import { useActivePark, useStore } from '../store';
+import { useMemo } from 'react';
+import { useActivePark, useArchived, useStore } from '../store';
 import { Bar, Empty, formatDate } from '../ui';
 
 export function Progress() {
@@ -14,8 +15,10 @@ export function Progress() {
   const achievements = useStore((s) => s.achievements);
   const obstacleLog = useStore((s) => s.obstacleLog);
   const park = useActivePark();
+  const archivedMap = useArchived();
+  const archived = useMemo(() => new Set(Object.keys(archivedMap)), [archivedMap]);
   const now = Date.now();
-  const q = quest(progress, profile.pastYear, pastSkillCount);
+  const q = quest(progress, profile.pastYear, pastSkillCount, archived);
   const tot = totals(progress, sessions, now);
   const r = radar(progress);
   const finished = sessions.filter((s) => s.endedAt).reverse();
@@ -59,7 +62,7 @@ export function Progress() {
           </h3>
           <ul className="plain collection-list">
             {park.obstacles.map((o) => {
-              const c = obstacleCollection(o, obstacleLog[o.id]);
+              const c = obstacleCollection(o, obstacleLog[o.id], archived);
               return (
                 <li key={o.id}>
                   <span className="swatch" style={{ background: OBSTACLES[o.type].color }} />

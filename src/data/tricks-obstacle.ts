@@ -5,7 +5,7 @@ import type { TrickDef } from '../domain/types';
 // - grinds: BS = obstacle on your heel side (back to it), FS = toe side (facing it);
 // - boardslides: named by the side you approach from (BS = back to the bar, you slide facing forward);
 // - nose/tail/lip/bluntslides: FS = you slide facing forward, BS = back to the direction of travel;
-// - transition: FS = turn toward your toes, facing the wall; BS = toward your heels, back to the wall.
+// - transition: FS = you turn with your chest to the wall / coping; BS = with your back to it.
 
 export const OBSTACLE_TRICKS: TrickDef[] = [
   // ─────────────────────────── Grinds ───────────────────────────
@@ -972,12 +972,12 @@ export const OBSTACLE_TRICKS: TrickDef[] = [
     },
     sideNotes: {
       fs: {
-        en: 'Frontside: turn toward your toes — you face the wall as you go up and around.',
-        ru: 'Фронтсайд: разворот в сторону носков — на подъёме и в развороте ты смотришь на стенку.',
+        en: 'Frontside: you turn with your chest to the wall — you see the coping the whole turn.',
+        ru: 'Фронтсайд: разворачиваешься грудью к стенке — копинг видно весь разворот.',
       },
       bs: {
-        en: 'Backside: turn toward your heels — your back is to the wall and you look over your shoulder.',
-        ru: 'Бэксайд: разворот в сторону пяток — спиной к стенке, смотришь через плечо.',
+        en: 'Backside: you turn with your back to the wall and look over your shoulder.',
+        ru: 'Бэксайд: разворачиваешься спиной к стенке и смотришь через плечо.',
       },
     },
   },
@@ -1226,12 +1226,12 @@ export const OBSTACLE_TRICKS: TrickDef[] = [
     },
     sideNotes: {
       fs: {
-        en: 'Frontside: turn toward your toes, facing the coping — you see it the whole time.',
-        ru: 'Фронтсайд: разворот в сторону носков, лицом к копингу — видишь его всё время.',
+        en: 'Frontside: turn with your chest to the coping — you stall facing the deck and see the coping the whole time.',
+        ru: 'Фронтсайд: разворачиваешься грудью к копингу — стоишь лицом к площадке, копинг всё время перед глазами.',
       },
       bs: {
-        en: 'Backside: turn toward your heels, back to the coping — you look over your shoulder, and you stall facing down into the ramp.',
-        ru: 'Бэксайд: разворот в сторону пяток, спиной к копингу — смотришь через плечо и стоишь лицом в рампу.',
+        en: 'Backside: turn with your back to the coping — you look over your shoulder and stall facing down into the ramp.',
+        ru: 'Бэксайд: разворачиваешься спиной к копингу — смотришь через плечо и стоишь лицом в рампу.',
       },
     },
   },
@@ -1484,12 +1484,12 @@ export const OBSTACLE_TRICKS: TrickDef[] = [
     },
     sideNotes: {
       fs: {
-        en: 'Frontside: rotate toward your toes, facing the wall as you turn — you keep the coping in sight the whole way.',
-        ru: 'Фронтсайд: разворот в сторону носков, лицом к стенке — копинг всё время перед глазами.',
+        en: 'Frontside: rotate with your chest to the wall — the coping stays in sight the whole way.',
+        ru: 'Фронтсайд: разворот грудью к стенке — копинг всё время перед глазами.',
       },
       bs: {
-        en: 'Backside: rotate toward your heels, back to the wall — you look over your shoulder to spot the coping.',
-        ru: 'Бэксайд: разворот в сторону пяток, спиной к стенке — копинг высматриваешь через плечо.',
+        en: 'Backside: rotate with your back to the wall — you spot the coping over your shoulder.',
+        ru: 'Бэксайд: разворот спиной к стенке — копинг высматриваешь через плечо.',
       },
     },
   },
@@ -1563,12 +1563,12 @@ export const OBSTACLE_TRICKS: TrickDef[] = [
     },
     sideNotes: {
       fs: {
-        en: 'Frontside: approach facing the wall and turn toward your toes — you see the landing the whole time.',
-        ru: 'Фронтсайд: заезжаешь лицом к стенке и разворачиваешься в сторону носков — место приземления видно всё время.',
+        en: 'Frontside: turn with your chest to the wall — you see the landing the whole time.',
+        ru: 'Фронтсайд: разворот грудью к стенке — место приземления видно всё время.',
       },
       bs: {
-        en: 'Backside: approach with your back to the wall and turn toward your heels — you look over your shoulder to find the landing.',
-        ru: 'Бэксайд: заезжаешь спиной к стенке и разворачиваешься в сторону пяток — место приземления ищешь через плечо.',
+        en: 'Backside: turn with your back to the wall — you find the landing over your shoulder.',
+        ru: 'Бэксайд: разворот спиной к стенке — место приземления ищешь через плечо.',
       },
     },
   },

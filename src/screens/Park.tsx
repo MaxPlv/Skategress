@@ -1,15 +1,17 @@
-import { useRef, useState, type PointerEvent as RPointerEvent } from 'react';
-import { HEIGHT_LABEL, OBSTACLES } from '../data/obstacles';
-import { frontier } from '../domain/planner';
+import { useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
+import { OBSTACLES, obstacleSize, SIZES, sizeHint, sizeText } from '../data/obstacles';
+import { frontier, stepUps } from '../domain/planner';
 import { obstacleCollection } from '../domain/stats';
 import { parseKey } from '../domain/variants';
-import { OBSTACLE_TYPES, type Height, type Obstacle, type ObstacleType, type Park as ParkT } from '../domain/types';
-import { L, t } from '../i18n';
+import type { Obstacle, ObstacleType, Park as ParkT } from '../domain/types';
+import { getLang, L, t } from '../i18n';
 import { reasonText, variantTitle } from '../describe';
-import { readFileDataUrl } from '../lib';
+import { downloadFile, readFileDataUrl, readFileText } from '../lib';
 import { footprint, newObstacle, newPark } from '../park';
-import { useActivePark, useStore } from '../store';
-import { Bar, Empty, go, Segmented, Sheet } from '../ui';
+import { isParkFile, useActivePark, useArchived, useStore, type ParkFile } from '../store';
+import { Bar, Empty, go, Sheet, Toast } from '../ui';
+import { ObstaclePicker } from '../Catalog';
+import { MapDefs, MapGround, ObstacleLabel, ObstacleShape } from '../ParkShapes';
 
 export function Park() {
   const parks = useStore((s) => s.parks);
@@ -22,6 +24,33 @@ export function Park() {
   const [editing, setEditing] = useState(false);
   const [selected, setSelected] = useState<string | undefined>();
   const [viewing, setViewing] = useState<{ type: ObstacleType; obstacle?: Obstacle } | undefined>();
+  const [picking, setPicking] = useState(false);
+  const [msg, setMsg] = useState<string | undefined>();
+  const importPark = useStore((s) => s.importPark);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const lang = getLang();
+
+  const importInput = (
+    <input
+      ref={fileInput}
+      type="file"
+      accept="application/json,.json"
+      hidden
+      onChange={async (e) => {
+        const f = e.target.files?.[0];
+        e.target.value = '';
+        if (!f) return;
+        try {
+          const data: unknown = JSON.parse(await readFileText(f));
+          if (!isParkFile(data)) throw new Error('not a park');
+          importPark(data.park);
+          setMsg(t('parkImportOk', { name: data.park.name }));
+        } catch {
+          setMsg(t('parkImportFail'));
+        }
+      }}
+    />
+  );
 
   if (!park) {
     return (
@@ -39,6 +68,15 @@ export function Park() {
         >
           {t('parkNew')}
         </button>
+        <button className="btn ghost" onClick={() => fileInput.current?.click()}>
+          ⤓ {t('parkImport')}
+        </button>
+        {importInput}
+        {msg && (
+          <Toast onDone={() => setMsg(undefined)}>
+            <span>{msg}</span>
+          </Toast>
+        )}
       </div>
     );
   }
@@ -112,12 +150,23 @@ export function Park() {
             <span className="field-label">{t('parkObstacleName')}</span>
             <input value={sel.name} onChange={(e) => upsertObstacle(park.id, { ...sel, name: e.target.value })} />
           </label>
-          <span className="field-label">{t('parkHeight')}</span>
-          <Segmented
-            value={sel.height}
-            options={(['low', 'mid', 'high'] as Height[]).map((h) => ({ value: h, label: L(HEIGHT_LABEL[h]) }))}
-            onChange={(height) => upsertObstacle(park.id, { ...sel, height })}
-          />
+          {SIZES[sel.type] && (
+            <>
+              <span className="field-label">{t('parkSize')}</span>
+              <div className="size-chips">
+                {SIZES[sel.type]!.presets.map((p) => (
+                  <button
+                    key={p.value}
+                    className={'size-chip' + (obstacleSize(sel) === p.value ? ' on' : '')}
+                    onClick={() => upsertObstacle(park.id, { ...sel, size: p.value, height: undefined })}
+                  >
+                    <strong>{sizeText(sel.type, p.value, lang)}</strong>
+                    <span>{L(p.hint)}</span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
           <div className="row gap wrap">
             <button className="btn small" onClick={() => upsertObstacle(park.id, { ...sel, rotation: ((sel.rotation + 90) % 360) as Obstacle['rotation'] })}>
               ⟳ {t('parkRotate')}
@@ -143,38 +192,59 @@ export function Park() {
 
       {editing && (
         <>
-          <h3>{t('parkAdd')}</h3>
-          <div className="type-grid">
-            {OBSTACLE_TYPES.filter((ty) => OBSTACLES[ty].placeable).map((ty) => (
-              <button
-                key={ty}
-                className="type-btn"
-                onClick={() => {
-                  const o = newObstacle(park, ty);
-                  upsertObstacle(park.id, o);
-                  setSelected(o.id);
-                }}
-              >
-                <span className="swatch" style={{ background: OBSTACLES[ty].color }} />
-                {L(OBSTACLES[ty].label)}
-              </button>
-            ))}
-          </div>
+          <button className="btn primary" onClick={() => setPicking(true)}>
+            ＋ {t('parkAdd')}
+          </button>
           <BackgroundControls park={park} />
           <label className="field">
             <span className="field-label">{t('obParkCity')}</span>
             <input value={park.city ?? ''} onChange={(e) => updatePark(park.id, { city: e.target.value })} />
           </label>
-          <button
-            className="btn ghost small"
-            onClick={() => {
-              addPark(newPark(t('parkNew')));
-              setSelected(undefined);
-            }}
-          >
-            ＋ {t('parkNew')}
-          </button>
+          <div className="row gap wrap">
+            <button
+              className="btn ghost small"
+              onClick={() => {
+                addPark(newPark(t('parkNew')));
+                setSelected(undefined);
+              }}
+            >
+              ＋ {t('parkNew')}
+            </button>
+            <button className="btn ghost small" onClick={() => fileInput.current?.click()}>
+              ⤓ {t('parkImport')}
+            </button>
+            <button
+              className="btn ghost small"
+              onClick={() => {
+                const file: ParkFile = { type: 'skategress-park', version: 1, park };
+                const slug = park.name.toLowerCase().replace(/[^a-z0-9а-яё]+/gi, '-').replace(/^-|-$/g, '') || 'park';
+                downloadFile(`skategress-park-${slug}.json`, JSON.stringify(file), 'application/json');
+              }}
+            >
+              ⤒ {t('parkExport')}
+            </button>
+          </div>
+          {importInput}
         </>
+      )}
+
+      <Sheet open={picking} onClose={() => setPicking(false)} title={t('parkCatalog')}>
+        <p className="muted small">{t('parkCatalogHint')}</p>
+        <ObstaclePicker
+          keepOpen={false}
+          onAdd={(type, size) => {
+            const o = newObstacle(park, type, size);
+            upsertObstacle(park.id, o);
+            setSelected(o.id);
+            setPicking(false);
+          }}
+        />
+      </Sheet>
+
+      {msg && (
+        <Toast onDone={() => setMsg(undefined)}>
+          <span>{msg}</span>
+        </Toast>
       )}
 
       <ObstacleSheet view={viewing} park={park} onClose={() => setViewing(undefined)} />
@@ -184,13 +254,17 @@ export function Park() {
 
 function ObstacleRow({ obstacle, onOpen }: { obstacle: Obstacle; onOpen: () => void }) {
   const log = useStore((s) => s.obstacleLog[obstacle.id]);
-  const c = obstacleCollection(obstacle, log);
+  const archivedMap = useArchived();
+  const archived = useMemo(() => new Set(Object.keys(archivedMap)), [archivedMap]);
+  const c = obstacleCollection(obstacle, log, archived);
+  const size = sizeText(obstacle.type, obstacleSize(obstacle), getLang());
   return (
     <li>
       <button onClick={onOpen}>
         <span className="swatch" style={{ background: OBSTACLES[obstacle.type].color }} />
         <span className="grow">
           {obstacle.name}
+          {size && <span className="muted small"> · {size}</span>}
           <Bar value={c.done} total={c.total} />
         </span>
         <span className="muted small">{t('parkCollection', { done: c.done, total: c.total })}</span>›
@@ -291,21 +365,11 @@ function ParkMap({
           drag.current = undefined;
         }}
       >
-        <defs>
-          <pattern id="grid" width="1" height="1" patternUnits="userSpaceOnUse">
-            <path d="M 1 0 L 0 0 0 1" fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth="0.04" />
-          </pattern>
-        </defs>
-        <rect width={park.width} height={park.height} fill="#161616" />
-        {park.background && <image href={park.background} width={park.width} height={park.height} preserveAspectRatio="xMidYMid slice" opacity={park.backgroundOpacity ?? 0.5} />}
-        <rect width={park.width} height={park.height} fill="url(#grid)" />
+        <MapDefs />
+        <MapGround park={park} />
         {park.obstacles.map((o) => {
           const f = footprint(o);
-          const meta = OBSTACLES[o.type];
           const isSel = o.id === selected;
-          const hasTop = o.type === 'quarter' || o.type === 'bank' || o.type === 'kicker' || o.type === 'stairs';
-          // A thick edge marks the top (coping / high side) of ramps and stairs.
-          const edge = { 0: [0, 0, f.w, 0], 90: [f.w, 0, f.w, f.h], 180: [0, f.h, f.w, f.h], 270: [0, 0, 0, f.h] }[o.rotation];
           return (
             <g
               key={o.id}
@@ -320,8 +384,9 @@ function ParkMap({
               }}
               onClick={() => onSelect(o.id)}
             >
-              <rect width={f.w} height={f.h} rx={0.15} fill={meta.color} fillOpacity={0.85} stroke={isSel ? '#fff' : 'rgba(0,0,0,0.5)'} strokeWidth={isSel ? 0.15 : 0.06} />
-              {hasTop && <line x1={edge[0]} y1={edge[1]} x2={edge[2]} y2={edge[3]} stroke="#0e0e0e" strokeWidth={0.3} />}
+              {/* an invisible hit area: thin bars are hard to grab */}
+              <rect x={-0.4} y={-0.4} width={f.w + 0.8} height={f.h + 0.8} fill="transparent" />
+              <ObstacleShape o={o} selected={isSel} />
               <ObstacleLabel name={o.name} w={f.w} h={f.h} />
             </g>
           );
@@ -331,51 +396,37 @@ function ParkMap({
   );
 }
 
-/** A label that fits inside the obstacle: rotated along tall shapes, truncated when too long. */
-function ObstacleLabel({ name, w, h }: { name: string; w: number; h: number }) {
-  const vertical = h > w * 1.5;
-  const length = vertical ? h : w;
-  const thickness = vertical ? w : h;
-  const fontSize = Math.min(0.9, Math.max(0.42, thickness * 0.55));
-  const maxChars = Math.max(2, Math.floor((length * 0.9) / (fontSize * 0.58)));
-  const text = name.length > maxChars ? name.slice(0, maxChars - 1) + '…' : name;
-  return (
-    <text
-      x={w / 2}
-      y={h / 2}
-      textAnchor="middle"
-      dominantBaseline="central"
-      fontSize={fontSize}
-      fill="#0e0e0e"
-      fontWeight={700}
-      transform={vertical ? `rotate(-90 ${w / 2} ${h / 2})` : undefined}
-      pointerEvents="none"
-    >
-      {text}
-    </text>
-  );
-}
-
 function ObstacleSheet({ view, park, onClose }: { view?: { type: ObstacleType; obstacle?: Obstacle }; park: ParkT; onClose: () => void }) {
   const progress = useStore((s) => s.progress);
   const obstacleLog = useStore((s) => s.obstacleLog);
+  const archivedMap = useArchived();
+  const archived = useMemo(() => new Set(Object.keys(archivedMap)), [archivedMap]);
   if (!view) return null;
   const { type, obstacle } = view;
   const landedHere = obstacle ? obstacleLog[obstacle.id] ?? [] : [];
   const knownOfType = Object.values(progress)
     .filter((p) => p.level >= 2 && parseKey(p.key).obstacle === type && !landedHere.includes(p.key))
     .map((p) => p.key);
-  const next = frontier(progress, park, 'ok', type).slice(0, 8);
+  const ups = obstacle ? stepUps(progress, park, archived).filter((c) => c.obstacleId === obstacle.id) : [];
+  const next = [...ups, ...frontier(progress, park, 'ok', type, archived)].slice(0, 8);
   const dormant = Object.values(progress)
-    .filter((p) => p.dormant && parseKey(p.key).obstacle === type)
+    .filter((p) => p.dormant && parseKey(p.key).obstacle === type && !archived.has(parseKey(p.key).trickId))
     .map((p) => p.key);
-  const c = obstacle ? obstacleCollection(obstacle, landedHere) : undefined;
+  const c = obstacle ? obstacleCollection(obstacle, landedHere, archived) : undefined;
+  const size = obstacle ? obstacleSize(obstacle) : undefined;
+  const hint = obstacle ? sizeHint(obstacle.type, size) : undefined;
   const open = (key: string) => {
     onClose();
     go('tricks/' + encodeURIComponent(parseKey(key).trickId));
   };
   return (
     <Sheet open onClose={onClose} title={obstacle?.name ?? L(OBSTACLES[type].label)}>
+      {obstacle && size !== undefined && (
+        <p className="muted small">
+          {L(OBSTACLES[type].label)} · {sizeText(type, size, getLang())}
+          {hint && ` · ${L(hint)}`}
+        </p>
+      )}
       {c && (
         <div className="collection">
           <Bar value={c.done} total={c.total} />
